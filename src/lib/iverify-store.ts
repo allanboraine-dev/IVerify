@@ -97,8 +97,12 @@ async function readState(): Promise<IverifyDbState> {
 }
 
 async function writeState(state: IverifyDbState): Promise<void> {
-  await fs.mkdir(DATA_DIR, { recursive: true });
-  await fs.writeFile(DB_PATH, JSON.stringify(state, null, 2), "utf8");
+  try {
+    await fs.mkdir(DATA_DIR, { recursive: true });
+    await fs.writeFile(DB_PATH, JSON.stringify(state, null, 2), "utf8");
+  } catch {
+    // Ignore local filesystem write errors on read-only serverless environments (e.g. Vercel)
+  }
 }
 
 export async function listDevices(): Promise<
