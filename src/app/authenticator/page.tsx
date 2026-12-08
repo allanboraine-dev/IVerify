@@ -48,25 +48,40 @@ export default function AuthenticatorPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const deviceId = params.get("deviceId");
-    const label = params.get("label");
-    const secret = params.get("secret");
+    const provisionToken = params.get("provision");
 
-    if (deviceId && secret) {
-      const next = {
-        deviceId,
-        label: label || "IVerify Mobile Device",
-        secretHex: secret,
-      };
-      setProvisionedDevice(next);
-      try {
-        localStorage.setItem("iverify_enrolled_device", JSON.stringify(next));
-      } catch {
-        // Ignore storage errors
-      }
+    if (provisionToken) {
+      window.history.replaceState({}, "", "/authenticator");
+      fetch("/api/enroll", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: provisionToken }),
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data?.deviceId && data?.secretHex) {
+            const next = {
+              deviceId: data.deviceId,
+              label: data.label || "IVerify Mobile Device",
+              secretHex: data.secretHex,
+            };
+            setProvisionedDevice(next);
+            try {
+              sessionStorage.setItem(
+                "iverify_enrolled_device",
+                JSON.stringify(next)
+              );
+            } catch {
+              // Ignore storage errors
+            }
+          }
+        })
+        .catch(() => {
+          // Ignore network errors
+        });
     } else {
       try {
-        const saved = localStorage.getItem("iverify_enrolled_device");
+        const saved = sessionStorage.getItem("iverify_enrolled_device");
         if (saved) {
           setProvisionedDevice(JSON.parse(saved));
         }
@@ -177,7 +192,7 @@ export default function AuthenticatorPage() {
             onClick={() => {
               setProvisionedDevice(null);
               try {
-                localStorage.removeItem("iverify_enrolled_device");
+                sessionStorage.removeItem("iverify_enrolled_device");
               } catch {
                 // Ignore storage errors
               }

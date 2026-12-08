@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import {
   OcraPayload,
+  generateCallVerificationCode,
   verifyOcraSignature,
   verifyTOTP,
 } from "@/lib/iverify-crypto";
+import { guardApiRequest } from "@/lib/iverify-auth";
 import {
   appendAuditReceipt,
   getDeviceById,
@@ -12,9 +14,12 @@ import {
 } from "@/lib/iverify-store";
 
 export async function POST(request: Request) {
+  const blocked = guardApiRequest(request, "verify", 30, 60_000);
+  if (blocked) return blocked;
+
   try {
     const body = (await request.json()) as {
-      mode?: "totp" | "ocra";
+      mode?: "totp" | "ocra" | "call-badge";
       deviceId?: string;
       code?: string;
       payload?: OcraPayload;
@@ -27,6 +32,14 @@ export async function POST(request: Request) {
         { error: "Unknown deviceId" },
         { status: 404 }
       );
+    }
+
+    if (body.mode === "call-badge") {
+      const callCode = await generateCallVerificationCode(
+        device.secretHex,
+        "087 575 9404"
+      );
+      return NextResponse.json({ callCode });
     }
 
     if (!body.code) {

@@ -20,10 +20,7 @@ import {
 import { IverifyLogo } from "@/components/IverifyLogo";
 import {
   AuditReceipt,
-  DEMO_SHARED_SECRET_HEX,
   createAuditReceipt,
-  generateCallVerificationCode,
-  verifyOcraSignature,
 } from "@/lib/iverify-crypto";
 
 const GENESIS_HASH = "0000000000000000000000000000000000000000000000000000000000000000";
@@ -54,20 +51,31 @@ export default function PortalPage() {
   const [enrolledDevice, setEnrolledDevice] = useState<{
     deviceId: string;
     label: string;
-    secretHex: string;
+    provisioningToken: string;
   } | null>(null);
   const [copiedSecret, setCopiedSecret] = useState(false);
 
-  const activeSecretHex = enrolledDevice?.secretHex ?? DEMO_SHARED_SECRET_HEX;
+  const activeDeviceId = enrolledDevice?.deviceId ?? "demo-device-01";
 
   useEffect(() => {
     let active = true;
     const refreshCallCode = async () => {
-      const code = await generateCallVerificationCode(
-        activeSecretHex,
-        "087 575 9404"
-      );
-      if (active) setCallCode(code);
+      try {
+        const res = await fetch("/api/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mode: "call-badge",
+            deviceId: activeDeviceId,
+          }),
+        });
+        const data = await res.json();
+        if (active && res.ok && data.callCode) {
+          setCallCode(data.callCode);
+        }
+      } catch {
+        // Ignore transient network errors
+      }
     };
     refreshCallCode();
     const timer = setInterval(refreshCallCode, 15000);
@@ -75,7 +83,7 @@ export default function PortalPage() {
       active = false;
       clearInterval(timer);
     };
-  }, [activeSecretHex]);
+  }, [activeDeviceId]);
 
   const regenerateChallenge = () => {
     const next = Math.floor(1000 + Math.random() * 9000).toString();
@@ -113,11 +121,20 @@ export default function PortalPage() {
           challengeCode,
         };
 
-    const result = await verifyOcraSignature(
-      activeSecretHex,
-      effectivePayload,
-      ocraInput
-    );
+    const res = await fetch("/api/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: "ocra",
+        deviceId: activeDeviceId,
+        code: ocraInput,
+        payload: effectivePayload,
+      }),
+    });
+    const result = (await res.json()) as {
+      valid?: boolean;
+      reason?: string;
+    };
 
     if (result.valid) {
       const msg = `EFT Approved: R ${Number(amountRand).toLocaleString("en-ZA", {
@@ -135,15 +152,26 @@ export default function PortalPage() {
   };
 
   const handleLogCallBadge = async () => {
-    const code = await generateCallVerificationCode(
-      activeSecretHex,
-      "087 575 9404"
-    );
-    setCallCode(code);
-    await appendReceipt(
-      "CALL_VERIFIED",
-      `African Bank Fraud & Risk (0861 111 011) verified with IVerify badge ${code}`
-    );
+    try {
+      const res = await fetch("/api/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "call-badge",
+          deviceId: activeDeviceId,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.callCode) {
+        setCallCode(data.callCode);
+        await appendReceipt(
+          "CALL_VERIFIED",
+          `African Bank Fraud & Risk (0861 111 011) verified with IVerify badge ${data.callCode}`
+        );
+      }
+    } catch {
+      // Ignore transient network errors
+    }
   };
 
   const handleEnrollDevice = async (e: React.FormEvent) => {
@@ -163,7 +191,7 @@ export default function PortalPage() {
       setEnrolledDevice({
         deviceId: data.device.deviceId,
         label: data.device.label,
-        secretHex: data.provisioning.secretHex,
+        provisioningToken: data.provisioning.token,
       });
       setTxStatus({ type: "idle" });
     } catch (err) {
@@ -209,11 +237,9 @@ export default function PortalPage() {
             <Link
               href={
                 enrolledDevice
-                  ? `/authenticator?deviceId=${encodeURIComponent(
-                      enrolledDevice.deviceId
-                    )}&label=${encodeURIComponent(
-                      enrolledDevice.label
-                    )}&secret=${encodeURIComponent(enrolledDevice.secretHex)}`
+                  ? `/authenticator?provision=${encodeURIComponent(
+                      enrolledDevice.provisioningToken
+                    )}`
                   : "/authenticator"
               }
               target="_blank"
@@ -571,12 +597,14 @@ export default function PortalPage() {
                 <div className="text-xs space-y-1">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-slate-500">
-                      Provisioning Secret (Hex)
+                      One-Time Provisioning Token
                     </span>
                     <button
                       type="button"
                       onClick={async () => {
-                        await navigator.clipboard.writeText(enrolledDevice.secretHex);
+                        await navigator.clipboard.writeText(
+                          enrolledDevice.provisioningToken
+                        );
                         setCopiedSecret(true);
                         setTimeout(() => setCopiedSecret(false), 1500);
                       }}
@@ -596,16 +624,14 @@ export default function PortalPage() {
                     </button>
                   </div>
                   <div className="font-mono text-[11px] bg-white border border-slate-200 rounded p-2 break-all text-slate-700">
-                    {enrolledDevice.secretHex}
+                    {enrolledDevice.provisioningToken}
                   </div>
                 </div>
 
                 <Link
-                  href={`/authenticator?deviceId=${encodeURIComponent(
-                    enrolledDevice.deviceId
-                  )}&label=${encodeURIComponent(
-                    enrolledDevice.label
-                  )}&secret=${encodeURIComponent(enrolledDevice.secretHex)}`}
+                  href={`/authenticator?provision=${encodeURIComponent(
+                    enrolledDevice.provisioningToken
+                  )}`}
                   target="_blank"
                   className="block w-full text-center py-2 rounded-lg bg-[#090D16] hover:bg-slate-800 text-white text-xs font-semibold transition-colors"
                 >
