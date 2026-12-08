@@ -1,0 +1,11 @@
+@import "tailwindcss";
+
+:root {
+  --fnb-teal: #00aaad;
+  --fnb-amber: #ff9900;
+  --iverify-dark: #090d16;
+}
+
+body {
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
