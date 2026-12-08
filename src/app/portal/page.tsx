@@ -12,6 +12,10 @@ import {
   Smartphone,
   WifiOff,
   Lock,
+  PlusCircle,
+  X,
+  Copy,
+  Check,
 } from "lucide-react";
 import { IverifyLogo } from "@/components/IverifyLogo";
 import {
@@ -42,11 +46,25 @@ export default function PortalPage() {
   const [callCode, setCallCode] = useState("------");
   const [receipts, setReceipts] = useState<AuditReceipt[]>([]);
 
+  // Device Enrollment Demo state
+  const [showEnrollModal, setShowEnrollModal] = useState(false);
+  const [enrollLabel, setEnrollLabel] = useState("Customer iPhone 16");
+  const [enrolling, setEnrolling] = useState(false);
+  const [enrollError, setEnrollError] = useState<string | null>(null);
+  const [enrolledDevice, setEnrolledDevice] = useState<{
+    deviceId: string;
+    label: string;
+    secretHex: string;
+  } | null>(null);
+  const [copiedSecret, setCopiedSecret] = useState(false);
+
+  const activeSecretHex = enrolledDevice?.secretHex ?? DEMO_SHARED_SECRET_HEX;
+
   useEffect(() => {
     let active = true;
     const refreshCallCode = async () => {
       const code = await generateCallVerificationCode(
-        DEMO_SHARED_SECRET_HEX,
+        activeSecretHex,
         "087 575 9404"
       );
       if (active) setCallCode(code);
@@ -57,7 +75,7 @@ export default function PortalPage() {
       active = false;
       clearInterval(timer);
     };
-  }, []);
+  }, [activeSecretHex]);
 
   const regenerateChallenge = () => {
     const next = Math.floor(1000 + Math.random() * 9000).toString();
@@ -96,7 +114,7 @@ export default function PortalPage() {
         };
 
     const result = await verifyOcraSignature(
-      DEMO_SHARED_SECRET_HEX,
+      activeSecretHex,
       effectivePayload,
       ocraInput
     );
@@ -118,7 +136,7 @@ export default function PortalPage() {
 
   const handleLogCallBadge = async () => {
     const code = await generateCallVerificationCode(
-      DEMO_SHARED_SECRET_HEX,
+      activeSecretHex,
       "087 575 9404"
     );
     setCallCode(code);
@@ -126,6 +144,33 @@ export default function PortalPage() {
       "CALL_VERIFIED",
       `African Bank Fraud & Risk (0861 111 011) verified with IVerify badge ${code}`
     );
+  };
+
+  const handleEnrollDevice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setEnrolling(true);
+    setEnrollError(null);
+    try {
+      const res = await fetch("/api/enroll", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ label: enrollLabel }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to enroll device");
+      }
+      setEnrolledDevice({
+        deviceId: data.device.deviceId,
+        label: data.device.label,
+        secretHex: data.provisioning.secretHex,
+      });
+      setTxStatus({ type: "idle" });
+    } catch (err) {
+      setEnrollError(err instanceof Error ? err.message : "Enrollment failed");
+    } finally {
+      setEnrolling(false);
+    }
   };
 
   return (
@@ -149,8 +194,28 @@ export default function PortalPage() {
           </div>
 
           <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setShowEnrollModal(true)}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 transition-colors"
+            >
+              <PlusCircle className="w-4 h-4 text-[#00AAAD]" />
+              <span>
+                {enrolledDevice
+                  ? `Enrolled: ${enrolledDevice.label}`
+                  : "Enroll Device"}
+              </span>
+            </button>
             <Link
-              href="/authenticator"
+              href={
+                enrolledDevice
+                  ? `/authenticator?deviceId=${encodeURIComponent(
+                      enrolledDevice.deviceId
+                    )}&label=${encodeURIComponent(
+                      enrolledDevice.label
+                    )}&secret=${encodeURIComponent(enrolledDevice.secretHex)}`
+                  : "/authenticator"
+              }
               target="_blank"
               className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#090D16] text-white text-xs font-semibold hover:bg-slate-800 transition-colors"
             >
@@ -434,6 +499,123 @@ export default function PortalPage() {
           )}
         </section>
       </main>
+
+      {/* Device Enrollment Demo Modal */}
+      {showEnrollModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Smartphone className="w-5 h-5 text-[#00AAAD]" />
+                <h2 className="text-base font-bold text-slate-900">
+                  Customer Device Enrollment
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowEnrollModal(false)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-600">
+              Calls <code className="font-mono bg-slate-100 px-1 rounded">POST /api/enroll</code>{" "}
+              to generate a unique <code className="font-mono bg-slate-100 px-1 rounded">deviceId</code>{" "}
+              and 256-bit <code className="font-mono bg-slate-100 px-1 rounded">secretHex</code>{" "}
+              for offline TOTP &amp; OCRA signing.
+            </p>
+
+            <form onSubmit={handleEnrollDevice} className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Device Label
+                </label>
+                <input
+                  type="text"
+                  value={enrollLabel}
+                  onChange={(e) => setEnrollLabel(e.target.value)}
+                  placeholder="e.g. Customer iPhone 16"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#00AAAD]"
+                />
+              </div>
+
+              {enrollError && (
+                <p className="text-xs text-red-600 font-medium">{enrollError}</p>
+              )}
+
+              <button
+                type="submit"
+                disabled={enrolling}
+                className="w-full py-2.5 rounded-lg bg-[#00AAAD] hover:bg-[#009497] disabled:opacity-60 text-white text-xs font-bold transition-colors"
+              >
+                {enrolling ? "Enrolling Device..." : "Generate Device & Secret"}
+              </button>
+            </form>
+
+            {enrolledDevice && (
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-slate-500">Device ID</span>
+                  <span className="font-mono font-bold text-slate-900">
+                    {enrolledDevice.deviceId}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-slate-500">Label</span>
+                  <span className="font-medium text-slate-800">
+                    {enrolledDevice.label}
+                  </span>
+                </div>
+                <div className="text-xs space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-slate-500">
+                      Provisioning Secret (Hex)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await navigator.clipboard.writeText(enrolledDevice.secretHex);
+                        setCopiedSecret(true);
+                        setTimeout(() => setCopiedSecret(false), 1500);
+                      }}
+                      className="inline-flex items-center gap-1 text-[#00AAAD] hover:underline font-semibold"
+                    >
+                      {copiedSecret ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Copy</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  <div className="font-mono text-[11px] bg-white border border-slate-200 rounded p-2 break-all text-slate-700">
+                    {enrolledDevice.secretHex}
+                  </div>
+                </div>
+
+                <Link
+                  href={`/authenticator?deviceId=${encodeURIComponent(
+                    enrolledDevice.deviceId
+                  )}&label=${encodeURIComponent(
+                    enrolledDevice.label
+                  )}&secret=${encodeURIComponent(enrolledDevice.secretHex)}`}
+                  target="_blank"
+                  className="block w-full text-center py-2 rounded-lg bg-[#090D16] hover:bg-slate-800 text-white text-xs font-semibold transition-colors"
+                >
+                  Provision in Authenticator (Screen B) →
+                </Link>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

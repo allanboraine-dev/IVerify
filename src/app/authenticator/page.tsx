@@ -39,13 +39,53 @@ export default function AuthenticatorPage() {
   // Incoming African Bank Call Verification state
   const [callBadge, setCallBadge] = useState("------");
 
+  // Enrolled device provisioning state (defaults to demo-device-01)
+  const [provisionedDevice, setProvisionedDevice] = useState<{
+    deviceId: string;
+    label: string;
+    secretHex: string;
+  } | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const deviceId = params.get("deviceId");
+    const label = params.get("label");
+    const secret = params.get("secret");
+
+    if (deviceId && secret) {
+      const next = {
+        deviceId,
+        label: label || "IVerify Mobile Device",
+        secretHex: secret,
+      };
+      setProvisionedDevice(next);
+      try {
+        localStorage.setItem("iverify_enrolled_device", JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+    } else {
+      try {
+        const saved = localStorage.getItem("iverify_enrolled_device");
+        if (saved) {
+          setProvisionedDevice(JSON.parse(saved));
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }, []);
+
+  const activeSecretHex =
+    provisionedDevice?.secretHex ?? DEMO_SHARED_SECRET_HEX;
+
   // Live 30s TOTP & Call Badge loop (100% local crypto.subtle)
   useEffect(() => {
     let active = true;
     const tick = async () => {
-      const res = await generateTOTP(DEMO_SHARED_SECRET_HEX);
+      const res = await generateTOTP(activeSecretHex);
       const badge = await generateCallVerificationCode(
-        DEMO_SHARED_SECRET_HEX,
+        activeSecretHex,
         "087 575 9404"
       );
       if (active) {
@@ -60,7 +100,7 @@ export default function AuthenticatorPage() {
       active = false;
       clearInterval(interval);
     };
-  }, []);
+  }, [activeSecretHex]);
 
   // Recompute OCRA signature deterministically whenever inputs change
   useEffect(() => {
@@ -71,7 +111,7 @@ export default function AuthenticatorPage() {
         return;
       }
       const amountCents = Math.round(parseFloat(amountRand || "0") * 100);
-      const sig = await computeOcraSignature(DEMO_SHARED_SECRET_HEX, {
+      const sig = await computeOcraSignature(activeSecretHex, {
         beneficiaryAccount,
         branchCode,
         amountCents,
@@ -84,7 +124,14 @@ export default function AuthenticatorPage() {
     return () => {
       active = false;
     };
-  }, [challengeCode, beneficiaryAccount, branchCode, amountRand, paymentRef]);
+  }, [
+    activeSecretHex,
+    challengeCode,
+    beneficiaryAccount,
+    branchCode,
+    amountRand,
+    paymentRef,
+  ]);
 
   const copyText = async (text: string, which: "totp" | "ocra") => {
     try {
@@ -108,6 +155,40 @@ export default function AuthenticatorPage() {
 
   return (
     <div className="min-h-screen bg-[#090D16] text-slate-100 flex flex-col items-center py-6 px-4">
+      {/* Active Provisioned Device Banner */}
+      <div className="w-full max-w-md mb-3 px-3 py-2 rounded-xl bg-slate-900/80 border border-slate-800 flex items-center justify-between text-[11px]">
+        <div className="flex items-center gap-2 text-slate-300">
+          <KeyRound className="w-3.5 h-3.5 text-[#00AAAD]" />
+          <span>
+            Device:{" "}
+            <strong className="text-white">
+              {provisionedDevice ? provisionedDevice.label : "demo-device-01"}
+            </strong>
+          </span>
+          {provisionedDevice && (
+            <span className="font-mono text-slate-400">
+              ({provisionedDevice.deviceId})
+            </span>
+          )}
+        </div>
+        {provisionedDevice && (
+          <button
+            type="button"
+            onClick={() => {
+              setProvisionedDevice(null);
+              try {
+                localStorage.removeItem("iverify_enrolled_device");
+              } catch {
+                // Ignore storage errors
+              }
+            }}
+            className="text-[#00AAAD] hover:underline font-semibold"
+          >
+            Reset to Demo
+          </button>
+        )}
+      </div>
+
       {/* Top Bar */}
       <div className="w-full max-w-md flex items-center justify-between mb-4">
         <Link
